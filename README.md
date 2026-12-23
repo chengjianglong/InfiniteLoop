@@ -22,7 +22,7 @@ The learning is real and measured. The contact physics is simplified to a probab
 
 [![Watch the InfiniteLoop demo video](demo/poster.jpg)](https://chengjianglong.github.io/InfiniteLoop/watch.html)
 
-*1 min 43 s, with narration. Also available to [download in 4K](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo-4k.mp4).*
+*2 min 12 s, with narration and captions. Also available to [download in 4K at 60 fps](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo-4k.mp4). It is filmed in the simulation, with extra lighting and lens effects that the live version does not have.*
 
 ## The robots
 
@@ -179,7 +179,7 @@ src/
   ui/         Live figures, learning chart and robot panel
 tools/        Scripts that solve robot poses and pack their models
 tests/        Simulation, learning and movement tests
-demo/         Demo video in 1080p and 4K
+demo/         Demo video in 1080p and 4K, with captions
 docs/media/   Images used on this page
 index.html    The simulation page
 watch.html    The demo video page
