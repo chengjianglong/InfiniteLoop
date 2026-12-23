@@ -30,9 +30,10 @@ and not affiliated with Figure.
 
 ## Demo video
 
-[![Watch the InfiniteLoop demo video](demo/poster.jpg)](demo/infiniteloop-demo.mp4)
+[![Watch the InfiniteLoop demo video](demo/poster.jpg)](demo/infiniteloop-demo-720p.mp4)
 
-*Select the picture to open the 58-second demo, with sound.*
+*Select the picture to open the 58-second demo, with sound. You can also
+[download the 1080p version](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo.mp4).*
 
 ## Quick start
 
@@ -129,12 +130,7 @@ learns to rinse longer than the minimum, as a safety margin.
 
 ![A policy update sweeps across the hall and robots turn blue as they adopt it](docs/media/policy-update.webp)
 
-```mermaid
-flowchart LR
-    A["400 robots<br>wash and load dishes"] -->|"successes and failures"| B["Shared pool<br>5,300 to 7,200 dishes"]
-    B -->|"every 5 minutes"| C["Trainer<br>improves one policy"]
-    C -->|"update wave"| A
-```
+![The learning loop: robots send successes and failures to a shared pool, a trainer improves one policy every 5 minutes, and the update returns to the robots](docs/media/learning-loop.svg)
 
 **1. Each robot works through a load of 8 dishes.** For every dish it reaches,
 grasps, carries, rinses, turns and places. An attempt can fail in three ways:
@@ -218,7 +214,7 @@ src/
   scene/      Three.js hall, stations, robots, dishes and cameras
   ui/         Live figures, learning chart and robot panel
 tests/        Simulation, learning and movement tests
-demo/         Demo video
+demo/         Demo video in 720p and 1080p
 docs/media/   Images used on this page
 ```
 
