@@ -10,6 +10,10 @@ Inspired by Figure's
 [The Loop](https://www.figure.ai/news/introducing-the-loop-real-world-reinforcement-learning-at-fleet-scale).
 Not affiliated with Figure.
 
+[![Watch the InfiniteLoop demo video](demo/poster.jpg)](demo/infiniteloop-demo.mp4)
+
+*Select the picture to open the 58-second demo, with sound.*
+
 ## Run
 
 ```sh
@@ -41,3 +45,7 @@ npm run build    # static site in dist/
 - `src/learn`: policy, shared experience buffer, trainer
 - `src/scene`: Three.js building, stations, robots, dishes, cameras
 - `src/ui`: figures, learning chart, robot panel
+
+## License
+
+The code is available under the [MIT License](LICENSE).
