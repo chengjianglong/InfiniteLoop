@@ -5,11 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>InfiniteLoop: 400 robots learning together</title>
     <link rel="icon" type="image/png" href="./assets/logo-mark-CviwQfaS.png" />
-    <script type="module" crossorigin src="./assets/index-Ba7CKqb8.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BeDNb7lZ.css">
+    <script type="module" crossorigin src="./assets/index-CL0jGXRQ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BnAhX2M-.css">
   </head>
   <body>
-    <canvas id="view" aria-label="3D view of 400 robots washing dishes. Drag to orbit, scroll to zoom, click a robot to inspect it."></canvas>
-    <div id="ui"></div>
+    <div id="app">
+      <main id="stage">
+        <canvas id="view" aria-label="3D view of 400 humanoid robots doing 16 kinds of task. Drag to orbit, scroll to zoom, click a robot to inspect it."></canvas>
+        <p id="loading">Loading the robots…</p>
+      </main>
+      <aside id="side" aria-label="Fleet data"></aside>
+    </div>
   </body>
 </html>
