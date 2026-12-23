@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InfiniteLoop demo video</title>
+    <meta name="description" content="A 58-second look at 400 simulated robots learning to wash dishes together." />
+    <link rel="icon" type="image/png" href="/src/assets/logo-mark.png" />
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body { min-height: 100vh; padding: 28px 20px 40px; background: #fafafa; color: #191919; font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      main { max-width: 1080px; margin: 0 auto; }
+      h1 img { display: block; height: 32px; }
+      h1 { margin-bottom: 20px; }
+      video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #17191b; border-radius: 8px; }
+      p { margin-top: 16px; max-width: 65ch; }
+      nav { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 20px; }
+      a { color: #0047ab; }
+      a.main { background: #0047ab; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; }
+      a.main:hover { background: #003a8c; }
+      a:focus-visible { outline: 3px solid #ff6f5a; outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1><img src="/src/assets/logo-word.png" alt="InfiniteLoop" /></h1>
+      <video controls playsinline preload="metadata" poster="/demo/poster.jpg" src="/demo/infiniteloop-demo-720p.mp4"></video>
+      <p>400 simulated robots wash dishes, pool their successes and failures, and get better together. The learning is real. The contact physics is simplified.</p>
+      <nav>
+        <a class="main" href="./">Try the live simulation</a>
+        <a href="https://github.com/chengjianglong/InfiniteLoop">Code and results on GitHub</a>
+        <a href="https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo.mp4">Download in 1080p</a>
+      </nav>
+    </main>
+  </body>
+</html>

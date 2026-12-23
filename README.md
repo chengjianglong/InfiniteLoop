@@ -8,7 +8,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-0047ab)
 ![Three.js](https://img.shields.io/badge/Three.js-WebGL-ff6f5a)
 
-[Demo video](#demo-video) · [Quick start](#quick-start) · [Results](#results) · [How it works](#how-it-works) · [What is real](#what-is-real-and-what-is-not)
+**[Try it live](https://chengjianglong.github.io/InfiniteLoop/)** · [Demo video](#demo-video) · [Quick start](#quick-start) · [Results](#results) · [How it works](#how-it-works) · [What is real](#what-is-real-and-what-is-not)
 
 </div>
 
@@ -30,14 +30,17 @@ and not affiliated with Figure.
 
 ## Demo video
 
-[![Watch the InfiniteLoop demo video](demo/poster.jpg)](demo/infiniteloop-demo-720p.mp4)
+[![Watch the InfiniteLoop demo video](demo/poster.jpg)](https://chengjianglong.github.io/InfiniteLoop/watch.html)
 
-*Select the picture to open the 58-second demo, with sound. You can also
+*Select the picture to watch the 58-second demo, with sound. You can also
 [download the 1080p version](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo.mp4).*
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 22.12 or newer and a browser with WebGL 2.
+**[Open the live simulation](https://chengjianglong.github.io/InfiniteLoop/)** to try it without installing anything. It
+works best on a computer.
+
+To run it yourself, you need [Node.js](https://nodejs.org) 22.12 or newer and a browser with WebGL 2.
 
 ```sh
 git clone https://github.com/chengjianglong/InfiniteLoop.git
@@ -216,6 +219,8 @@ src/
 tests/        Simulation, learning and movement tests
 demo/         Demo video in 720p and 1080p
 docs/media/   Images used on this page
+index.html    The simulation page
+watch.html    The demo video page
 ```
 
 The tests check that every run repeats exactly for its seed, that robots only
