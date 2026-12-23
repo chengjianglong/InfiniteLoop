@@ -1,18 +1,19 @@
-import { TIMING, type DishType } from '../config';
+import { TASKS, type RobotKind, type TaskId } from '../catalog';
+import { TIMING } from '../config';
 import type { Experience } from '../learn/buffer';
 import type { Policy } from '../learn/policy';
 import type { Outcome } from './outcome';
 
 export type Phase =
-  | 'reach' | 'grasp' | 'carry' | 'rinse' | 'turn' | 'place' | 'return'
+  | 'reach' | 'grasp' | 'carry' | 'work' | 'turn' | 'place' | 'return'
   | 'drop' | 'close' | 'reset' | 'open';
 
 /** Every legal move between phases. */
 export const NEXT: Record<Phase, readonly Phase[]> = {
   reach: ['grasp'],
   grasp: ['carry', 'drop'],
-  carry: ['rinse'],
-  rinse: ['turn'],
+  carry: ['work'],
+  work: ['turn'],
   turn: ['place'],
   place: ['return'],
   drop: ['return'],
@@ -22,25 +23,22 @@ export const NEXT: Record<Phase, readonly Phase[]> = {
   open: ['reach'],
 };
 
-export const PHASE_LABEL: Record<Phase, string> = {
-  reach: 'Reaching for a dish',
-  grasp: 'Grasping',
-  carry: 'Carrying to the sink',
-  rinse: 'Rinsing',
-  turn: 'Turning to the rack',
-  place: 'Placing in the rack',
-  return: 'Returning to the counter',
-  drop: 'Dropped the dish',
-  close: 'Closing the dishwasher',
-  reset: 'Station resetting',
-  open: 'Opening the dishwasher',
-};
+/** What a robot is doing, in words. */
+export function phaseLabel(phase: Phase, task: TaskId): string {
+  const { doing } = TASKS[task];
+  switch (phase) {
+    case 'reach': return 'Reaching';
+    case 'grasp': return doing.grasp ?? 'Grasping';
+    case 'return': return 'Returning';
+    case 'drop': return TASKS[task].fail.dropped;
+    case 'reset': return 'Station resetting';
+    default: return doing[phase];
+  }
+}
 
 export interface Robot {
   id: number;
-  /** All robots share one policy today; kept so the fleet could be split into groups later. */
-  policyId: number;
-  black: boolean;
+  kind: RobotKind;
   policy: Policy;
   phase: Phase;
   /** Seconds spent in the current phase. Negative while waiting for a staggered start. */
@@ -48,15 +46,21 @@ export interface Robot {
   duration: number;
   /** Increases on every phase change, so the renderer can notice changes. */
   serial: number;
-  dishIndex: number;
+  /** Position in the current batch. */
+  index: number;
+  /** Failed tries at the current step of a long job. */
+  tries: number;
+  /** Long jobs ended, and how many were completed. */
+  jobs: number;
+  jobsDone: number;
   /** The attempt in progress. Its result is logged when it plays out. */
   attempt: Experience | null;
-  recent: { type: DishType; outcome: Outcome }[];
+  recent: { item: number; outcome: Outcome }[];
   attempts: number;
   successes: number;
 }
 
-export function phaseDuration(phase: Exclude<Phase, 'rinse'>): number {
+export function phaseDuration(phase: Exclude<Phase, 'work'>): number {
   return TIMING[phase];
 }
 

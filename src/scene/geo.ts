@@ -52,3 +52,11 @@ export function blobTexture(squareness: number): THREE.CanvasTexture {
   g.putImageData(img, 0, 0);
   return new THREE.CanvasTexture(c);
 }
+
+/** Gives a shape one colour, stored in its vertices so differently coloured shapes can be merged. */
+export function tint(g: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
+  const c = new THREE.Color(color), n = g.attributes.position.count;
+  const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  return g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+}

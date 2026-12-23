@@ -1,28 +1,28 @@
-import { DISH_TYPES } from '../config';
-import type { CycleStats } from '../sim/fleet';
+import { ROBOTS, TASKS, type TaskId } from '../catalog';
+import type { CycleStats, Tally } from '../sim/fleet';
 import { el, pct, svg } from './dom';
 
-const W = 344, H = 168;
+const W = 308, H = 158;
 const PAD = { l: 34, r: 10, t: 8, b: 22 };
 
 interface Series {
   name: string;
-  /** CSS custom property holding the colour. */
+  /** CSS colour. */
   color: string;
   value: (c: CycleStats) => number;
 }
+type View = 'overall' | 'robots' | 'tasks';
 
-const SERIES: Series[] = [
-  ...DISH_TYPES.map((name, i) => ({
-    name: name[0].toUpperCase() + name.slice(1),
-    color: `var(--series-${i + 1})`,
-    value: (c: CycleStats) => c.byType[i].successes / Math.max(1, c.byType[i].attempts),
-  })),
-  { name: 'All dishes', color: 'var(--text-primary)', value: (c) => c.successes / Math.max(1, c.attempts) },
-];
+const share = (t: Tally) => t.successes / Math.max(1, t.attempts);
+const total: Series = { name: 'All steps', color: 'var(--text-primary)', value: share };
+/** Long jobs finished from the first step to the last. */
+const longJobs = (c: CycleStats) => share(c.jobs.reduce((x, j) => ({ attempts: x.attempts + j.attempts, successes: x.successes + j.successes })));
 
-/** Reading order for the legend and tooltip: the total first. */
-const LISTED = [SERIES[4], ...SERIES.slice(0, 4)];
+/** The total comes first, and is drawn last so it stays on top. */
+const VIEWS: Record<'overall' | 'robots', Series[]> = {
+  overall: [total, { name: 'Long jobs finished', color: 'var(--series-1)', value: longJobs }],
+  robots: [{ ...total, name: 'All' }, ...ROBOTS.map((r, k) => ({ name: r.name, color: `var(--series-${k + 1})`, value: (c: CycleStats) => share(c.byKind[k]) }))],
+};
 
 /** Measured success rate for each finished five-minute cycle. */
 export class LearningChart {
@@ -32,27 +32,41 @@ export class LearningChart {
   private tip = el('div', { class: 'tip', hidden: '' });
   private body = el('div', { class: 'plot' }, [this.plot, this.empty, this.tip]);
   private table = el('div', { class: 'table', hidden: '', tabindex: '0' });
+  private legend = el('ul', { class: 'legend' });
   private latest: HTMLElement[] = [];
+  private caption = el('p', { class: 'note caption' });
   private cross = svg('line', { class: 'cross', y1: PAD.t, y2: H - PAD.b });
   private data: CycleStats[] = [];
   private hover: number | null = null;
+  private view: View = 'overall';
+  private asTable = false;
+  private tabs = new Map<View, HTMLButtonElement>();
+  private toggle = el('button', { class: 'quiet', type: 'button', text: 'Table' });
+  private rows: { bar: HTMLElement; rate: HTMLElement; job: HTMLElement | null }[] = [];
+  private tasks: HTMLElement;
 
-  constructor() {
-    const toggle = el('button', { class: 'link', type: 'button', text: 'Table' });
-    toggle.onclick = () => {
-      const show = this.table.hidden;
-      this.table.hidden = !show;
-      this.body.hidden = show;
-      toggle.textContent = show ? 'Chart' : 'Table';
+  /** `onTask` is called when a task in the list is chosen. */
+  constructor(onTask: (task: TaskId) => void) {
+    this.toggle.onclick = () => {
+      this.asTable = !this.asTable;
+      this.show(this.view);
     };
-    const legend = el('ul', { class: 'legend' }, LISTED.map((s) => {
-      const v = el('b', { text: '–' });
-      this.latest.push(v);
-      return el('li', {}, [el('i', { style: `background:${s.color}` }), el('span', { text: s.name }), v]);
+    for (const [v, name] of [['overall', 'Overall'], ['robots', 'Robots'], ['tasks', 'Tasks']] as [View, string][]) {
+      const b = el('button', { type: 'button', text: name });
+      b.onclick = () => this.show(v);
+      this.tabs.set(v, b);
+    }
+    this.tasks = el('ul', { class: 'tasks' }, TASKS.map((t, i) => {
+      const bar = el('i'), rate = el('b', { text: '–' }), job = t.chain ? el('small', { text: 'long job' }) : null;
+      this.rows.push({ bar, rate, job });
+      const b = el('button', { type: 'button', title: 'Show a robot doing this' }, [el('span', {}, [el('span', { text: t.name }), ...(job ? [job] : [])]), el('span', { class: 'meter' }, [bar]), rate]);
+      b.onclick = () => onTask(i as TaskId);
+      return el('li', {}, [b]);
     }));
-    this.root = el('section', { class: 'panel chart' }, [
-      el('header', {}, [el('h2', { text: 'Success rate per 5-minute cycle' }), toggle]),
-      this.body, this.table, legend,
+    this.root = el('section', { class: 'block chart' }, [
+      el('header', {}, [el('h2', { text: 'Success by cycle' }), this.toggle]),
+      el('div', { class: 'segmented tabs', role: 'group', 'aria-label': 'Show success for' }, [...this.tabs.values()]),
+      this.body, this.table, this.tasks, this.caption, this.legend,
     ]);
     this.plot.addEventListener('pointermove', (e) => {
       const box = this.plot.getBoundingClientRect();
@@ -68,6 +82,26 @@ export class LearningChart {
       e.preventDefault();
       this.showAt((this.hover ?? this.data.length - 1) + (k === 'ArrowLeft' ? -1 : 1));
     });
+    this.show('overall');
+  }
+
+  private get series(): Series[] {
+    return VIEWS[this.view === 'robots' ? 'robots' : 'overall'];
+  }
+
+  private show(view: View): void {
+    this.view = view;
+    for (const [v, b] of this.tabs) b.setAttribute('aria-pressed', String(v === view));
+    const list = view === 'tasks';
+    this.tasks.hidden = !list;
+    this.body.hidden = list || this.asTable;
+    this.table.hidden = list || !this.asTable;
+    this.legend.hidden = this.toggle.hidden = list;
+    this.toggle.textContent = this.asTable ? 'Chart' : 'Table';
+    this.latest = this.series.map(() => el('b', { text: '–' }));
+    this.legend.className = view === 'robots' ? 'legend robots' : 'legend';
+    this.legend.replaceChildren(...this.series.map((x, i) => el('li', {}, [el('i', { style: `background:${x.color}` }), el('span', { text: x.name }), this.latest[i]])));
+    this.update(this.data);
   }
 
   /** Cycles shown on the x axis; leaves room to grow at the start. */
@@ -94,8 +128,8 @@ export class LearningChart {
       if (this.x(c - 1) > PAD.l + 52) this.label(this.x(c - 1), H - 6, String(c), c === this.domain ? 'end' : 'middle');
     }
 
-    for (const s of SERIES) {
-      const main = s === SERIES[SERIES.length - 1];
+    for (const s of [...this.series].reverse()) {
+      const main = s === this.series[0];
       const pts = history.map((c, i) => `${this.x(i).toFixed(1)},${this.y(s.value(c)).toFixed(1)}`);
       if (pts.length > 1) this.plot.append(svg('polyline', { points: pts.join(' '), style: `stroke:${s.color}`, class: main ? 'line main' : 'line' }));
       if (pts.length === 1) {
@@ -106,12 +140,19 @@ export class LearningChart {
     this.empty.hidden = history.length > 0;
 
     const last = history.at(-1);
-    LISTED.forEach((s, i) => (this.latest[i].textContent = last ? pct(s.value(last)) : '–'));
+    this.caption.textContent = last ? `Last finished cycle (${last.cycle})` : 'Last finished cycle';
+    this.series.forEach((x, i) => (this.latest[i].textContent = last ? pct(x.value(last)) : '–'));
+    this.rows.forEach(({ bar, rate, job }, t) => {
+      const v = last ? share(last.byTask[t]) : 0;
+      bar.style.width = `${v * 100}%`;
+      rate.textContent = last ? pct(v) : '–';
+      if (job) job.textContent = last?.jobs[t].attempts ? `long job, ${pct(share(last.jobs[t]))} finished` : 'long job';
+    });
 
     const row = (cells: string[], tag: 'th' | 'td') => el('tr', {}, cells.map((c) => el(tag, { text: c })));
     this.table.replaceChildren(el('table', {}, [
-      el('thead', {}, [row(['Cycle', 'All', ...DISH_TYPES], 'th')]),
-      el('tbody', {}, history.map((c) => row([String(c.cycle), pct(SERIES[4].value(c)), ...SERIES.slice(0, 4).map((s) => pct(s.value(c)))], 'td')).reverse()),
+      el('thead', {}, [row(['Cycle', ...this.series.map((x) => x.name)], 'th')]),
+      el('tbody', {}, history.map((c) => row([String(c.cycle), ...this.series.map((x) => pct(x.value(c)))], 'td')).reverse()),
     ]));
     if (this.hover !== null) this.showAt(this.hover);
     else this.hide();
@@ -132,8 +173,8 @@ export class LearningChart {
     this.cross.setAttribute('x2', String(this.x(i)));
     this.cross.style.display = '';
     this.tip.replaceChildren(
-      el('div', { class: 'when', text: `Cycle ${c.cycle}, ${c.attempts.toLocaleString('en')} dishes` }),
-      ...LISTED.map((s) => el('div', {}, [el('i', { style: `background:${s.color}` }), el('b', { text: pct(s.value(c)) }), el('span', { text: s.name })])),
+      el('div', { class: 'when', text: `Cycle ${c.cycle}, ${c.attempts.toLocaleString('en')} attempts` }),
+      ...this.series.map((s) => el('div', {}, [el('i', { style: `background:${s.color}` }), el('b', { text: pct(s.value(c)) }), el('span', { text: s.name })])),
     );
     this.tip.hidden = false;
     const left = (this.x(i) / W) * 100;

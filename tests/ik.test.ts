@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FLEET, type DishType } from '../src/config';
+import { N_TASKS, TASK_ITEMS, TASKS, type TaskId } from '../src/catalog';
+import { FLEET } from '../src/config';
 import { solveTwoBone, type V3 } from '../src/scene/ik';
-import { armAt, BODY, counterSlot, P, pelvisAt, rackSlot, targetPose } from '../src/scene/pose';
+import { armAt, BODY, endSlot, P, pelvisAt, startSlot, targetPose, usesKnife } from '../src/scene/pose';
 import { Rng } from '../src/sim/rng';
 import { NEXT, type Phase } from '../src/sim/robot';
 
@@ -37,35 +38,41 @@ describe('two-bone IK', () => {
   });
 });
 
+const tasks = TASKS.map((_, t) => t as TaskId);
+
 describe('poses', () => {
-  it('are finite for every phase, dish and moment', () => {
+  it('are finite for every task, phase, object and moment', () => {
     const out = new Float32Array(P.size);
-    for (const phase of Object.keys(NEXT) as Phase[])
-      for (let d = 0; d <= FLEET.dishesPerLoad; d++)
-        for (let t = 0; t < 4; t++)
-          for (const u of [0, 0.5, 1]) {
-            targetPose(phase, u, d, t as DishType, out);
-            expect(out.every(Number.isFinite)).toBe(true);
-          }
+    for (const task of tasks)
+      for (const phase of Object.keys(NEXT) as Phase[])
+        for (let i = 0; i <= FLEET.batch; i++)
+          for (const item of TASK_ITEMS[task])
+            for (const u of [0, 0.5, 1]) {
+              targetPose(task, phase, u, i, item, out);
+              expect(out.every(Number.isFinite)).toBe(true);
+            }
   });
 
-  it('let the right hand actually reach every counter, sink and rack target', () => {
+  it("let the Loop robot's hands actually reach every target", () => {
     const p = new Float32Array(P.size);
     const misses: string[] = [];
-    for (const phase of ['reach', 'grasp', 'carry', 'turn', 'place'] as Phase[])
-      for (let d = 0; d < FLEET.dishesPerLoad; d++)
-        for (let t = 0; t < 4; t++) {
-          targetPose(phase, 1, d, t as DishType, p);
-          const { shoulder, wrist } = armAt(p, 0, 0, pelvisAt(p, 0));
-          const over = dist(shoulder, wrist) - (BODY.upperArm + BODY.forearm);
-          if (over > 0) misses.push(`${phase} slot ${d} type ${t}: ${over.toFixed(3)} m short`);
-        }
+    for (const task of tasks)
+      for (const phase of ['reach', 'grasp', 'carry', 'turn', 'place'] as Phase[])
+        for (let i = 0; i < FLEET.batch; i++)
+          for (const item of TASK_ITEMS[task])
+            for (const side of TASKS[task].twoHands || usesKnife(phase, item) ? [0, 1] : [0]) {
+              targetPose(task, phase, 1, i, item, p);
+              const { shoulder, wrist } = armAt(p, 0, side, pelvisAt(p, 0));
+              const over = dist(shoulder, wrist) - (BODY.upperArm + BODY.forearm);
+              if (over > 0) misses.push(`${TASKS[task].id} ${phase} ${i} item ${item} side ${side}: ${over.toFixed(3)} m short`);
+            }
     expect(misses).toEqual([]);
   });
 
-  it('use eight distinct counter and rack places', () => {
-    for (const slot of [counterSlot, rackSlot]) {
-      expect(new Set(Array.from({ length: 8 }, (_, i) => slot(i).join())).size).toBe(8);
-    }
+  it('use eight distinct start and end places', () => {
+    expect(tasks).toHaveLength(N_TASKS);
+    for (const task of tasks)
+      for (const slot of [startSlot, endSlot])
+        expect(new Set(Array.from({ length: 8 }, (_, i) => slot(task, i, TASK_ITEMS[task][0]).join())).size).toBe(8);
   });
 });

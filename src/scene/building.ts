@@ -11,6 +11,8 @@ export const HALL = { halfX: 28, halfZ: 49, height: 9 };
 
 /** Warehouse shell: floor, walls, trusses, pillars, light tubes and the update pulse. */
 export class Building {
+  /** Floor positions of pillars and light tubes, which can block the view. */
+  readonly uprights: (readonly [number, number])[];
   readonly group = new THREE.Group();
   private pulse: THREE.ShaderMaterial;
   private pulseMesh: THREE.Mesh;
@@ -81,6 +83,7 @@ export class Building {
     this.place(new THREE.CylinderGeometry(0.035, 0.035, height - 0.1, 8).translate(0, height / 2, 0),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.4), fog: false }), tubes);
 
+    this.uprights = [...pillars, ...tubes].map(([x, , z]) => [x, z] as const);
     this.pulse = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,

@@ -1,46 +1,139 @@
 <div align="center">
 
-<img src="docs/media/logo-card.png" alt="InfiniteLoop" width="400">
+<img src="docs/media/logo-card.png" alt="InfiniteLoop" width="360">
 
-### 400 simulated humanoid robots, one shared policy, learning in your browser
+### 400 humanoid robots. 16 kinds of work. One policy that learns them all.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-0047ab)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-0047ab)
 ![Three.js](https://img.shields.io/badge/Three.js-WebGL-ff6f5a)
 
-**[Try it live](https://chengjianglong.github.io/InfiniteLoop/)** · [Demo video](#demo-video) · [Quick start](#quick-start) · [Results](#results) · [How it works](#how-it-works) · [What is real](#what-is-real-and-what-is-not)
+**[Try it in your browser](https://chengjianglong.github.io/InfiniteLoop/)** · **[Watch the video](https://chengjianglong.github.io/InfiniteLoop/watch.html)** · [Results](#results) · [How it works](#how-it-works) · [Run it yourself](#run-it-yourself)
 
 </div>
 
-InfiniteLoop is a 3D simulation of a robot fleet that washes dishes and loads
-dishwashers. Every 5 simulated minutes, the robots pool their successes and
-failures, one shared policy is retrained on them, and the update spreads back
-across the floor. At first, fewer than 1 in 4 dishes end up clean and in the
-rack. After 40 cycles, more than 9 in 10 do.
+![All 16 tasks in motion, each done by one of the five robot types](docs/media/tasks.webp)
 
-![An untrained robot drops a plate on the left; after 40 cycles a robot rinses a dish and loads it on the right](docs/media/before-after.webp)
+InfiniteLoop is a 3D simulation of a robot fleet that learns by doing. Every 5 simulated minutes, all 400 robots pool their successes and failures, one universal policy is retrained on them, and the update spreads back across the floor. Success climbs from **fewer than 1 in 5 attempts to about 9 in 10** in 50 of these cycles.
 
-*Left: an untrained robot drops a plate. Right: a trained robot rinses a dish and
-loads it, shown faster than real time.*
-
-It is inspired by Figure's
-[The Loop](https://www.figure.ai/news/introducing-the-loop-real-world-reinforcement-learning-at-fleet-scale),
-a facility where 400 real robots learn this way. This project is independent
-and not affiliated with Figure.
+The learning is real and measured. The contact physics is simplified to a probability model, as explained in [What is real and what is not](#what-is-real-and-what-is-not).
 
 ## Demo video
 
 [![Watch the InfiniteLoop demo video](demo/poster.jpg)](https://chengjianglong.github.io/InfiniteLoop/watch.html)
 
-*Select the picture to watch the 58-second demo, with sound. You can also
-[download the 1080p version](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo.mp4).*
+*1 min 43 s, with narration. Also available to [download in 4K](https://github.com/chengjianglong/InfiniteLoop/raw/main/demo/infiniteloop-demo-4k.mp4).*
 
-## Quick start
+## The robots
 
-**[Open the live simulation](https://chengjianglong.github.io/InfiniteLoop/)** to try it without installing anything. It
-works best on a computer.
+![Loop, G1, H1, Apollo and T1, each solving a cube at the same kind of bench](docs/media/robots.jpg)
 
-To run it yourself, you need [Node.js](https://nodejs.org) 22.12 or newer and a browser with WebGL 2.
+There are 80 of each. G1, H1, Apollo and T1 use real robot models, and stand on platforms so that they can reach the bench. Loop is an original design. They differ in height, reach, hand width, strength and wrist joints, so the same grip does not suit them all.
+
+## The work
+
+Every type of robot works on every task:
+
+| Setting | Tasks |
+|---|---|
+| **Home** | Dishwashing, clothes folding, toy sorting, drink pouring, fruit and vegetable chopping, cooking a meal |
+| **Factory and shop** | Gearbox assembly, circuit board assembly, welding, shelf restocking |
+| **Lab and desk** | Chemistry lab work, writing and drawing, cube solving |
+| **Play** | Piano, ping pong, basketball |
+
+### Long jobs
+
+Cooking a meal and assembling a gearbox each take eight steps in a fixed order. A failed step gets one more try, and then the whole job is lost. Small mistakes add up, which makes these the hardest test.
+
+![One robot cooking a meal in eight steps, from slicing peppers to adding herbs](docs/media/long-job.jpg)
+
+## Results
+
+![A robot drops a dish before training. After 50 cycles, the same robot rinses a dish and loads it](docs/media/before-after.webp)
+
+| After 50 cycles | Attempts that succeed | Long jobs finished |
+|---|---:|---:|
+| **One universal policy** (3 runs) | **89–90%** | **92–95%** |
+| A separate policy for each robot type (2 runs) | 84% | 77–82% |
+| No training (1 run) | 20% | under 1% |
+
+- **Sharing helps.** The universal policy learns from all 400 robots. Each separate policy learns from only 80.
+- **It carries over.** In two more runs, each robot type was barred from learning on two of the tasks. It still reached 86–87% on them, close to the 89–91% it reaches with practice.
+- **The gain comes from training.** Without it, success stays at 18–20%.
+
+![Success over 50 cycles: about 90% with one shared policy, 84% with separate policies and 20% without training](docs/media/learning-curve.svg)
+
+*Averages over the runs in the table. Long jobs are shown for the universal policy.*
+
+The change is visible across the whole hall. Here each robot is coloured by its recent success, and darker blue is better.
+
+| After 3 cycles | After 40 cycles |
+|---|---|
+| ![Most robots are light blue](docs/media/success-early.jpg) | ![Nearly all robots are dark blue](docs/media/success-late.jpg) |
+
+## How it works
+
+![The universal policy is told about the robot, object, task and station, and chooses four settings. The robots try them, the results are pooled, and every 5 minutes a trainer improves the policy](docs/media/learning-loop.svg)
+
+1. **The policy chooses.** Before each attempt, it is told the robot's measurements, the object's physical properties, which task it is and two quirks of the station. It never sees the name of a robot or an object. It chooses a grip force, grasp offset, working time and placement angle, with some random variation to keep trying new things.
+2. **The robot tries.** It can fail to grasp, fail to finish the work or misplace the result. What that looks like depends on the task: a dropped plate, a lost rally, a jammed gear.
+3. **The result earns a reward.** The robot gets 0.2 for the grasp, 0.2 for the work and 0.6 for the placement, minus 0.008 for each second of work.
+4. **The fleet learns.** The trainer compares each result with the average for that robot type and task, and moves the policy towards actions that did better. Each robot switches to the new version at its next attempt.
+
+![Robots across the hall turn blue as they switch to the new policy](docs/media/policy-update.webp)
+
+*A policy update crossing the floor, at 5× speed. Robots turn blue when they switch.*
+
+<details>
+<summary><b>Technical details</b></summary>
+
+<br>
+
+- **Policy:** a small neural network with 27 inputs, one hidden layer of 32 units
+  and 4 action outputs, plus 4 learned spreads. That is 1,032 parameters for all
+  robots and tasks.
+- **Training:** a PPO-style clipped policy gradient, optimised with Adam in
+  batches of 512. It makes up to 4 passes over the data and stops early if the policy moves too far.
+- **Exploration:** the spread starts at 0.36 and can shrink by at most 5% per
+  cycle, to no less than 0.1.
+- **Cycle timing:** 10 s to upload, 20 s to train, and 20 s for the update to
+  cross the floor, all in simulated time.
+- **Simulation:** a fixed 0.05 s step and a seeded random generator, so runs
+  repeat exactly. The core has no graphics code and runs headlessly.
+- **Movement:** the four real robots use joint poses solved in MuJoCo on their
+  own models and joint limits, about 4,800 per robot, and blended in the browser. The Loop
+  robot is solved live. See [`tools/`](tools/README.md).
+- **Rendering:** robots, benches and objects are instanced meshes. The nearest
+  robots are drawn in full detail and the rest in a lighter version.
+- **Performance:** a steady 60 fps at 2560×1440 on an Apple M4 Max, with all 400
+  robots in view.
+
+</details>
+
+## Explore the hall
+
+![The hall of 400 robots, with live success figures, the learning chart and a fleet map](docs/media/hall.jpg)
+
+| Follow one robot | Walk the aisle |
+|---|---|
+| ![An Apollo robot cooking, with a panel listing its recent results](docs/media/robot.jpg) | ![Several types of robot at their stations, seen from the aisle](docs/media/aisle.jpg) |
+
+| Control | What it does |
+|---|---|
+| **Drag**, **scroll** | Orbit and zoom |
+| **Click a robot** | Fly to it and see its task, current step and last 20 results |
+| **Overall**, **Robots**, **Tasks** | Compare success for the fleet, each robot type or each task. Select a task to visit a robot doing it |
+| **Speed** | Pause, 1×, 10× or 60× |
+| **View** | Jump to the hall, rows, aisle or a single station |
+| **Colour by** | Show each robot's recent success, or which policy it is running |
+| **Space**, **Esc**, **H** | Pause; close the robot panel; hide the data panel |
+| `?seed=123` in the address | Repeat a run exactly |
+
+At the default 10× speed, the first policy update arrives after about 33 seconds. At 60×, success passes 85% in about three minutes.
+
+## Run it yourself
+
+The [live version](https://chengjianglong.github.io/InfiniteLoop/) needs no installation and works best on a computer. To run it locally, you need [Node.js](https://nodejs.org) 22.12 or newer and a browser with WebGL 2.
 
 ```sh
 git clone https://github.com/chengjianglong/InfiniteLoop.git
@@ -49,151 +142,12 @@ npm install
 npm run dev
 ```
 
-Open the address it prints. At the default 10× speed, the first policy update
-arrives after about 33 seconds. At 60×, success passes 85% in about two minutes.
-
-| Command | What it does |
-|---|---|
-| `npm run dev` | Starts the app locally |
-| `npm test` | Runs the simulation, learning and movement tests |
-| `npm run build` | Type-checks, then builds a static site in `dist/` |
-
-## Explore the floor
-
-![The full hall of 400 robots with live figures and the learning chart](docs/media/hall.jpg)
-
-| Control | What it does |
-|---|---|
-| **Drag**, **scroll** | Orbit and zoom |
-| **Click a robot** | Fly to it and see its current step, dish and last 20 results |
-| **Speed** | Pause, 1×, 10× or 60× |
-| **View** | Jump to the hall, rows, aisle or a single station |
-| **Colour by** | Show each robot's recent success, or which policy it is running |
-| **Space**, **Esc** | Pause; close the robot panel |
-| `?seed=123` in the address | Repeat a run exactly |
-
-<table>
-<tr>
-<td width="50%"><img src="docs/media/robot.jpg" alt="Close view of one robot rinsing a glass, with a panel listing its recent results"></td>
-<td width="50%"><img src="docs/media/aisle.jpg" alt="Robots working at sink and dishwasher stations, seen from the aisle"></td>
-</tr>
-<tr>
-<td>Click any robot to follow its work.</td>
-<td>Walk the aisle at eye level.</td>
-</tr>
-</table>
-
-## Results
-
-![Success over 40 cycles: 92% with training, 23% without](docs/media/learning-curve.svg)
-
-Five runs with different random seeds, 40 cycles each. The control has the same
-robots, stations and mix of dishes, but the policy is never updated.
-
-| Success rate | Cycle 1 | Cycle 10 | Cycle 20 | Cycle 40 |
-|---|---:|---:|---:|---:|
-| **With training** | 22–23% | 57–58% | 82–83% | **92–93%** |
-| **Without training** | 22–23% | 23–24% | 22–23% | 23–24% |
-
-Every trained run passed 85% by cycle 23. Each run covers about 230,000 dishes.
-
-In the app, colouring robots by recent success shows the same change across the
-whole fleet. Darker blue is better.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/media/success-early.jpg" alt="After 3 cycles most robots are light blue"></td>
-<td width="50%"><img src="docs/media/success-late.jpg" alt="After 40 cycles nearly all robots are dark blue"></td>
-</tr>
-<tr>
-<td>After 3 cycles: 29% success</td>
-<td>After 40 cycles: 93% success</td>
-</tr>
-</table>
-
-### What the policy discovered
-
-Each dish type has a hidden best setting for four actions. The policy is never
-shown these values, only rewards. It finds them anyway:
-
-| Dish | Grip force<br>hidden → learned | Grasp offset<br>hidden → learned | Rinse time<br>hidden → learned | Placement angle<br>hidden → learned |
-|---|---:|---:|---:|---:|
-| Plate | 0.35 → 0.33 | 0.55 → 0.53 | 0.05 → **0.28** | 0.70 → 0.65 |
-| Bowl | 0.10 → 0.10 | −0.40 → −0.39 | 0.45 → **0.66** | −0.50 → −0.48 |
-| Glass | −0.65 → −0.63 | 0.15 → 0.15 | −0.35 → **0.01** | 0.25 → 0.24 |
-| Cup | −0.30 → −0.29 | −0.50 → −0.48 | 0.20 → **0.43** | −0.60 → −0.56 |
-
-*Normalised units, averaged over the five trained runs, for a station with no quirks.*
-
-Rinse time is the exception, and a sensible one. Rinsing too briefly leaves a
-dish dirty, while rinsing too long costs only a little time. So the policy
-learns to rinse longer than the minimum, as a safety margin.
-
-## How it works
-
-![A policy update sweeps across the hall and robots turn blue as they adopt it](docs/media/policy-update.webp)
-
-![The learning loop: robots send successes and failures to a shared pool, a trainer improves one policy every 5 minutes, and the update returns to the robots](docs/media/learning-loop.svg)
-
-**1. Each robot works through a load of 8 dishes.** For every dish it reaches,
-grasps, carries, rinses, turns and places. An attempt can fail in three ways:
-the dish is dropped, still dirty, or badly placed. After a full load, the robot
-closes the dishwasher and the station resets.
-
-**2. The policy chooses how.** It takes in the dish type and two fixed quirks of
-the station, water pressure and counter height. It then picks a grip force,
-grasp offset, rinse time and placement angle, with some random variation so that
-robots keep trying new things.
-
-**3. Outcomes earn rewards.**
-
-| Event | Reward |
-|---|---:|
-| Dish grasped | +0.2 |
-| Dish clean | +0.2 |
-| Dish placed correctly | +0.6 |
-| Each second of rinsing | −0.008 |
-
-**4. The fleet learns together.** At each 5-minute mark, everything the robots
-recorded goes to one trainer. It compares each result with the average for that
-dish type, and shifts the policy towards actions that did better than average.
-Robots keep working throughout, and each switches to the new policy at its next
-dish.
+`npm test` runs the simulation, learning and movement tests. `npm run build` makes a static site in `dist/`.
 
 <details>
-<summary><b>Technical details</b></summary>
+<summary><b>Change the experiment</b></summary>
 
 <br>
-
-- **Policy:** a Gaussian policy with linear means over 12 features (dish type,
-  plus each quirk per dish type) and 4 learned spreads. That is 52 parameters.
-- **Training:** a PPO-style clipped policy gradient with a per-dish-type
-  baseline, optimised with Adam. It uses 4 passes over the data in batches of
-  512, a learning rate of 0.006 and a clip range of 0.2.
-- **Exploration:** the spread starts at 0.36 and can shrink by at most 5% per
-  cycle, to no less than 0.1.
-- **Cycle timing:** 10 s to upload, 20 s to train, and 20 s for the update to
-  cross the floor, all in simulated time.
-- **Simulation:** a fixed 0.05 s step and a seeded random generator, so runs
-  repeat exactly. The core has no graphics code and runs headlessly.
-- **Rendering:** each robot part is one instanced mesh drawn for all 400 robots.
-  Arms and legs use two-bone inverse kinematics.
-- **Performance:** a steady 60 fps at 2560×1440 on an Apple M4 Max, with all 400
-  robots in view.
-
-</details>
-
-## What is real and what is not
-
-| Status | What it covers |
-|---|---|
-| **Real** | The learning. The policy sees only rewards, and every success figure is measured, not scripted. |
-| **Simplified** | Contact physics. Success is a probability based on how close an action is to a hidden best setting. The movement you see is animation that acts out the result. |
-| **Assumed** | Figure has published the 400 robots, the dishwashing task and the 5-minute cycle. The floor layout, timings, rewards, failure types and station resets are choices made for this project. |
-
-These results say nothing about how fast Figure's real robots learn.
-
-## Change the experiment
 
 The main settings are in [`src/config.ts`](src/config.ts). Some to try:
 
@@ -201,37 +155,57 @@ The main settings are in [`src/config.ts`](src/config.ts). Some to try:
 |---|---|
 | `LOOP.cycle` | Time between updates |
 | `REWARD` | What the robots are rewarded for |
-| `TASK.width` | How forgiving each action is |
+| `WORLD.width` | How forgiving each action is |
+| `CHAIN_TRIES` | Tries allowed for each step of a long job |
 | `LEARN.learningRate` | How boldly each update changes the policy |
 | `TIMING` | How long each step takes |
 
 The tests expect the default settings, so some may fail after you change them.
 
-## Project structure
+</details>
+
+<details>
+<summary><b>Project structure and tests</b></summary>
+
+<br>
 
 ```text
 src/
-  config.ts   Settings for the layout, task, rewards and learning
+  catalog.ts  The robots, tasks and objects
+  config.ts   Settings for the layout, timing, rewards and learning
   sim/        Robots, stations, outcomes and the 5-minute loop (no graphics)
   learn/      Policy, shared experience pool and trainer
-  scene/      Three.js hall, stations, robots, dishes and cameras
+  scene/      Three.js hall, stations, robots, objects and cameras
   ui/         Live figures, learning chart and robot panel
+tools/        Scripts that solve robot poses and pack their models
 tests/        Simulation, learning and movement tests
-demo/         Demo video in 720p and 1080p
+demo/         Demo video in 1080p and 4K
 docs/media/   Images used on this page
 index.html    The simulation page
 watch.html    The demo video page
 ```
 
-The tests check that every run repeats exactly for its seed, that robots only
-make valid moves, that hands reach every dish and rack position, and that the
-fleet improves with training but not without it.
+The tests check that every run repeats exactly for its seed, that long jobs run in
+order, that every solved pose puts the hands on target, that one policy improves
+on every robot and task and beats separate policies, and that nothing improves
+without training.
+
+</details>
+
+## What is real and what is not
+
+| Status | What it covers |
+|---|---|
+| **Real** | The learning. The policy improves only from rewards, and every success figure is measured, not scripted. |
+| **Simplified** | Contact physics. Each mix of robot, task and object has a hidden best setting, and success depends on how close an action comes to it. The movement you see acts out the result. In long jobs, the order of the steps is given, not learned. |
+| **Assumed** | Floor layout, timings, rewards, failure types, hand widths and loads, and the choice of robots and tasks. |
+
+InfiniteLoop is inspired by Figure's [The Loop](https://www.figure.ai/news/introducing-the-loop-real-world-reinforcement-learning-at-fleet-scale), where 400 real robots learn dishwashing in 5-minute cycles. This project is independent, and not affiliated with Figure or the makers of the robots shown. Its results say nothing about how well any real robot performs or learns.
 
 ## Contact
 
-For collaboration or further discussion, please feel free to contact me at
-[chengjiang.long@gmail.com](mailto:chengjiang.long@gmail.com).
+For collaboration or further discussion, please feel free to contact me at [chengjiang.long@gmail.com](mailto:chengjiang.long@gmail.com).
 
-## License
+## Licence and credits
 
-The code is available under the [MIT License](LICENSE).
+The code is available under the [MIT License](LICENSE). The G1, H1, Apollo and T1 models are adapted from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) and keep their own licences, listed in [`src/assets/robots`](src/assets/robots/README.md). The video's narrator is a synthetic voice made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M).

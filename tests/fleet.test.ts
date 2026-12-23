@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FLEET, LOOP, SPEEDS, STEP } from '../src/config';
+import { N_ROBOTS, N_TASKS, TASKS } from '../src/catalog';
+import { CHAIN_TRIES, FLEET, LOOP, SPEEDS, STEP } from '../src/config';
 import { Clock } from '../src/sim/clock';
 import { Fleet } from '../src/sim/fleet';
 import { NEXT } from '../src/sim/robot';
@@ -16,7 +17,36 @@ describe('fleet', () => {
     expect(new Set(f.stations.map((s) => `${s.x},${s.z}`)).size).toBe(400);
   });
 
-  it('only makes legal phase changes, and holds a dish only while handling one', () => {
+  it('puts every robot type on every task, 80 of each type', () => {
+    const f = new Fleet({ seed: 1 });
+    const pairs = new Set(f.robots.map((r) => `${r.kind} ${f.stations[r.id].task}`));
+    expect(pairs.size).toBe(N_ROBOTS * N_TASKS);
+    for (let k = 0; k < N_ROBOTS; k++) expect(f.robots.filter((r) => r.kind === k)).toHaveLength(80);
+  });
+
+  it('runs long jobs in order: a step starts only when all before it are done', () => {
+    const f = new Fleet({ seed: 5 });
+    const chained = f.robots.filter((r) => TASKS[f.stations[r.id].task].chain);
+    expect(chained.length).toBeGreaterThan(40);
+    let ended = 0;
+    for (let i = 0; i < (LOOP.cycle * 14) / STEP; i++) {
+      f.step();
+      for (const r of chained) {
+        const { things } = f.stations[r.id];
+        if (r.tries > CHAIN_TRIES) throw new Error('too many tries');
+        if (r.phase === 'reach' && !things.slice(0, r.index).every((t) => t.state === 'done')) throw new Error(`robot ${r.id} skipped a step`);
+      }
+    }
+    for (const c of f.history) ended += c.jobs.reduce((a, j) => a + j.attempts, 0);
+    ended += f.current.jobs.reduce((a, j) => a + j.attempts, 0);
+    expect(ended).toBe(f.robots.reduce((a, r) => a + r.jobs, 0));
+    // Some finish and some fail.
+    const done = f.robots.reduce((a, r) => a + r.jobsDone, 0);
+    expect(done).toBeGreaterThan(0);
+    expect(done).toBeLessThan(ended);
+  }, 60_000);
+
+  it('only makes legal phase changes, and holds an object only while handling one', () => {
     const f = new Fleet({ seed: 2 });
     const seen = new Set<string>();
     const last = f.robots.map((r) => ({ phase: r.phase, serial: r.serial }));
@@ -32,8 +62,8 @@ describe('fleet', () => {
           p.phase = r.phase;
           p.serial = r.serial;
         }
-        const held = f.stations[r.id].dishes.filter((d) => d.state === 'held').length;
-        const handling = ['carry', 'rinse', 'turn', 'place'].includes(r.phase);
+        const held = f.stations[r.id].things.filter((d) => d.state === 'held').length;
+        const handling = ['carry', 'work', 'turn', 'place'].includes(r.phase);
         if (held !== (handling ? 1 : 0)) throw new Error(`robot ${r.id} holds ${held} in ${r.phase}`);
       }
     }

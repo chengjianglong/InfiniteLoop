@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { FLEET, type DishType } from '../config';
+import { ROBOTS } from '../catalog';
+import { FLEET } from '../config';
 import type { Fleet } from '../sim/fleet';
-import { recentRate } from '../sim/robot';
+import { recentRate, type Robot } from '../sim/robot';
 import { blobTexture, box, lathe, merge, tube } from './geo';
 import { solveTwoBone, type V3 } from './ik';
+import { workMotion } from './keys';
+import { Model, type RobotData } from './models';
 import { armAt, BODY, P, pelvisAt, targetPose, torsoToStation } from './pose';
 
 const N = FLEET.size;
@@ -13,11 +16,29 @@ export type ColorMode = 'none' | 'success' | 'version';
 export const SUCCESS_RAMP = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
 export const VERSION_COLORS = { newest: '#257de0', older: '#b9bdc0' };
 
-/** One low-poly humanoid, drawn 400 times: each body part is a single instanced mesh. */
+const paint = new THREE.Color();
+const paintTo = new THREE.Color();
+
+/** Shell colour for a robot. Returns a shared object, so use it before the next call. */
+export function robotColor(r: Robot, mode: ColorMode, newest: number): THREE.Color {
+  if (mode === 'version') return paint.set(r.policy.version === newest ? VERSION_COLORS.newest : VERSION_COLORS.older);
+  if (mode === 'none') return paint.set(0xf0f1f2);
+  const rate = recentRate(r);
+  if (rate === null) return paint.set(0xffffff);
+  const x = rate * (SUCCESS_RAMP.length - 1);
+  const i = Math.min(SUCCESS_RAMP.length - 2, Math.floor(x));
+  return paint.set(SUCCESS_RAMP[i]).lerp(paintTo.set(SUCCESS_RAMP[i + 1]), x - i);
+}
+
+/**
+ * The whole fleet. The Loop robot is built here from simple parts and moved by
+ * arm and leg solving; the four real robots are handled by Model.
+ */
 export class Robots {
   readonly group = new THREE.Group();
-  /** Right-hand grip point in station space, used to carry dishes. */
+  /** Right and left grip points in station space, used to carry objects. */
   readonly grip = new Float32Array(N * 3);
+  readonly left = new Float32Array(N * 3);
   colorMode: ColorMode = 'none';
 
   private pose = new Float32Array(N * P.size);
@@ -25,6 +46,12 @@ export class Robots {
   private serial = new Int32Array(N).fill(-1);
   private target = new Float32Array(P.size);
   private frame = 0;
+  /** Robots drawn by this class, and each one's place in the instanced meshes. */
+  private loops: number[];
+  private slot = new Int32Array(N);
+  private models: Model[];
+  private plates: THREE.InstancedMesh;
+  private lifts: THREE.InstancedMesh;
   private parts: Record<string, THREE.InstancedMesh> = {};
   private shells: THREE.InstancedMesh[] = [];
 
@@ -32,17 +59,29 @@ export class Robots {
   private q = new THREE.Quaternion();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
   private v = new THREE.Vector3();
-  private c = new THREE.Color();
   private mid: V3 = [0, 0, 0];
   private end: V3 = [0, 0, 0];
 
-  constructor(private fleet: Fleet) {
+  constructor(private fleet: Fleet, data: RobotData) {
+    const ofKind = (k: number) => fleet.robots.filter((r) => r.kind === k).map((r) => r.id);
+    this.loops = ofKind(0);
+    this.loops.forEach((id, k) => (this.slot[id] = k));
+    this.models = ROBOTS.slice(1).map((_, k) => new Model(k + 1, ofKind(k + 1), data));
+    this.group.add(...this.models.map((m) => m.group));
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 });
+    this.plates = new THREE.InstancedMesh(box(0.5, 0.035, 0.46, 0, -0.0175, 0), steel, N);
+    this.lifts = new THREE.InstancedMesh(box(0.2, 1, 0.2, 0, 0.5, 0), steel, N);
+    for (const m of [this.plates, this.lifts]) {
+      m.frustumCulled = false;
+      m.count = N - this.loops.length;
+      this.group.add(m);
+    }
     const shell = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
     const joint = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.55 });
     const gloss = new THREE.MeshStandardMaterial({ color: 0x060708, roughness: 0.12, metalness: 0.3 });
 
     const add = (name: string, g: THREE.BufferGeometry, m: THREE.Material, perRobot: number) => {
-      const mesh = new THREE.InstancedMesh(g, m, N * perRobot);
+      const mesh = new THREE.InstancedMesh(g, m, this.loops.length * perRobot);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       this.parts[name] = mesh;
@@ -89,35 +128,27 @@ export class Robots {
   setFleet(fleet: Fleet): void {
     this.fleet = fleet;
     this.serial.fill(-1);
+    for (const m of this.models) m.reset();
     this.recolor();
   }
 
   /** Repaints shells for the chosen colour mode. */
   recolor(): void {
     const newest = this.fleet.policy.version;
-    for (const r of this.fleet.robots) {
-      if (this.colorMode === 'success') {
-        const rate = recentRate(r);
-        if (rate === null) this.c.set(0xffffff);
-        else {
-          const x = rate * (SUCCESS_RAMP.length - 1);
-          const i = Math.min(SUCCESS_RAMP.length - 2, Math.floor(x));
-          this.c.set(SUCCESS_RAMP[i]).lerp(new THREE.Color(SUCCESS_RAMP[i + 1]), x - i);
-        }
-      } else if (this.colorMode === 'version') {
-        this.c.set(r.policy.version === newest ? VERSION_COLORS.newest : VERSION_COLORS.older);
-      } else this.c.set(r.black ? 0x1b1d20 : 0xf0f1f2);
+    for (const id of this.loops) {
+      const c = robotColor(this.fleet.robots[id], this.colorMode, newest);
       for (const s of this.shells) {
-        const per = s.count / N;
-        for (let k = 0; k < per; k++) s.setColorAt(r.id * per + k, this.c);
+        const per = s.count / this.loops.length;
+        for (let k = 0; k < per; k++) s.setColorAt(this.slot[id] * per + k, c);
       }
     }
+    for (const m of this.models) m.paint(this.colorMode === 'none', (id) => robotColor(this.fleet.robots[id], this.colorMode, newest));
     for (const s of this.shells) s.instanceColor!.needsUpdate = true;
   }
 
   update(remainder: number, camera: THREE.Vector3, realTime: number): void {
     this.frame++;
-    for (let i = 0; i < N; i++) {
+    for (const i of this.loops) {
       const s = this.fleet.stations[i];
       const far = (s.x - camera.x) ** 2 + (s.z - camera.z) ** 2 > 32 * 32;
       // Distant robots refresh every other frame.
@@ -126,33 +157,42 @@ export class Robots {
       this.build(i, s.x, s.z, realTime);
     }
     for (const k in this.parts) this.parts[k].instanceMatrix.needsUpdate = true;
+    let n = 0;
+    for (const model of this.models) {
+      model.update(this.fleet.robots, this.fleet.stations, remainder, camera, this.frame, this.grip, this.left);
+      model.ids.forEach((id, k) => {
+        const s = this.fleet.stations[id];
+        const [forward, side, up] = model.platform.subarray(k * 3, k * 3 + 3);
+        const x = s.x - side, z = s.z + model.footZ - forward;
+        this.plates.setMatrixAt(n, this.m.makeTranslation(x, up, z));
+        this.lifts.setMatrixAt(n++, this.m.makeScale(1, up, 1).setPosition(x, 0, z));
+      });
+    }
+    this.plates.instanceMatrix.needsUpdate = this.lifts.instanceMatrix.needsUpdate = true;
   }
 
   /** Blends from the pose held when the phase began to the phase's target pose. */
   private animate(i: number, remainder: number): void {
     const r = this.fleet.robots[i];
     const o = i * P.size;
-    const type: DishType = this.fleet.stations[i].dishes[Math.min(r.dishIndex, FLEET.dishesPerLoad - 1)].type;
+    const { task, things } = this.fleet.stations[i];
+    const { item } = things[Math.min(r.index, FLEET.batch - 1)];
     const u = Math.min(1, Math.max(0, (r.elapsed + remainder) / r.duration));
     if (this.serial[i] < 0) {
-      targetPose('return', 1, 0, type, this.target);
+      targetPose(task, 'return', 1, 0, item, this.target);
       this.pose.set(this.target, o);
     }
     if (this.serial[i] !== r.serial) {
       this.from.set(this.pose.subarray(o, o + P.size), o);
       this.serial[i] = r.serial;
     }
-    targetPose(r.phase, u, r.dishIndex, type, this.target);
+    targetPose(task, r.phase, u, r.index, item, this.target);
     // Phases that track the moving door catch up quickly, then follow it.
     const w = r.phase === 'close' || r.phase === 'open' ? Math.min(1, u * 3) : r.phase === 'reset' ? Math.min(1, u * 6) : u;
     const k = w * w * w * (w * (w * 6 - 15) + 10);
     for (let j = 0; j < P.size; j++) this.pose[o + j] = this.from[o + j] + (this.target[j] - this.from[o + j]) * k;
-    if (r.phase === 'rinse') {
-      const t = (r.elapsed + remainder) * 5.2 + i;
-      const env = Math.min(1, u * 6, (1 - u) * 6);
-      this.pose[o + P.lx] += Math.cos(t) * 0.045 * env;
-      this.pose[o + P.lz] += Math.sin(t) * 0.04 * env;
-      this.pose[o + P.ry] += Math.sin(t * 0.5) * 0.012 * env;
+    if (r.phase === 'work') {
+      workMotion(item, (r.elapsed + remainder) * 5.2 + i, Math.min(1, u * 6, (1 - u) * 6), this.pose.subarray(o, o + P.size));
     }
   }
 
@@ -168,21 +208,23 @@ export class Robots {
     this.grip[i * 3] = p[o];
     this.grip[i * 3 + 1] = p[o + 1];
     this.grip[i * 3 + 2] = p[o + 2];
+    this.left.set(p.subarray(o + 3, o + 6), i * 3);
+    const n = this.slot[i];
 
     // Forward is -z, so leaning forward and turning right are both negative angles.
     this.q.setFromEuler(this.e.set(0, -yaw * 0.35, 0));
-    this.put('pelvis', i, sx + px, py, sz + pz);
+    this.put('pelvis', n, sx + px, py, sz + pz);
     this.m.makeScale(px + 1.11, (py - 0.02) / 0.93, 1).setPosition(sx - 1.11, 0, sz + pz - 0.4);
-    this.parts.cable.setMatrixAt(i, this.m);
-    this.parts.shadow.setMatrixAt(i, this.m.makeTranslation(sx + px * 0.6, 0.009, sz + BODY.footZ));
+    this.parts.cable.setMatrixAt(n, this.m);
+    this.parts.shadow.setMatrixAt(n, this.m.makeTranslation(sx + px * 0.6, 0.009, sz + BODY.footZ));
 
     this.q.setFromEuler(this.e.set(-pitch, -yaw, 0));
     const ty = py + 0.07;
-    this.put('torso', i, sx + px, ty, sz + pz);
+    this.put('torso', n, sx + px, ty, sz + pz);
 
     for (let side = 0; side < 2; side++) {
       const sign = side === 0 ? 1 : -1; // 0 = right
-      const h = i * 2 + side;
+      const h = n * 2 + side;
       const { shoulder, wrist, hand } = armAt(p, o, side, pelvis);
       const pole = torsoToStation([sign * 0.7, -0.75, 0.45], yaw, pitch);
       const { mid, end } = this;
@@ -197,7 +239,7 @@ export class Robots {
     const c = Math.cos(yaw * 0.35), s = Math.sin(yaw * 0.35);
     for (let side = 0; side < 2; side++) {
       const sign = side === 0 ? 1 : -1;
-      const h = i * 2 + side;
+      const h = n * 2 + side;
       const hip: V3 = [px + sign * BODY.hip * c, py - 0.04, pz + sign * BODY.hip * s];
       const foot: V3 = [sign * 0.12 - 0.06, BODY.ankle, BODY.footZ + (side ? -0.05 : 0.05)];
       solveTwoBone(hip, foot, [sign * 0.15, 0, -1], BODY.thigh, BODY.shin, this.mid, this.end);
@@ -210,8 +252,8 @@ export class Robots {
     // The head keeps its own tilt instead of following the torso all the way.
     this.v.set(0, BODY.neckY + 0.14, -0.015).applyQuaternion(this.q);
     this.q.setFromEuler(this.e.set(-(p[o + P.head] + pitch * 0.35), -yaw * 1.05, 0));
-    this.put('head', i, sx + px + this.v.x, ty + this.v.y, sz + pz + this.v.z);
-    this.parts.visor.setMatrixAt(i, this.m);
+    this.put('head', n, sx + px + this.v.x, ty + this.v.y, sz + pz + this.v.z);
+    this.parts.visor.setMatrixAt(n, this.m);
   }
 
   private put(name: string, i: number, x: number, y: number, z: number): void {

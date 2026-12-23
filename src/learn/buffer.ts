@@ -1,9 +1,11 @@
-import type { DishType } from '../config';
+import type { RobotKind, TaskId } from '../catalog';
 import type { Outcome } from '../sim/outcome';
 
-/** One dish attempt, exactly what a robot uploads. */
+/** One attempt, exactly what a robot uploads. */
 export interface Experience {
-  type: DishType;
+  kind: RobotKind;
+  task: TaskId;
+  item: number;
   features: Float64Array;
   action: Float64Array;
   logProb: number;

@@ -1,20 +1,29 @@
-import { FLEET, LOOP, N_DISH, STEP, TIMING, type DishType } from '../config';
+import { N_ROBOTS, N_TASKS, TASKS, type RobotKind, type TaskId } from '../catalog';
+import { CHAIN_TRIES, FLEET, LOOP, STEP, TIMING } from '../config';
 import { ExperienceBuffer, type Experience } from '../learn/buffer';
 import { featurize, Policy } from '../learn/policy';
 import { Trainer } from '../learn/trainer';
-import { rewardFor, rinseSeconds, sampleOutcome, stageOdds } from './outcome';
+import { rewardFor, workSeconds, sampleOutcome, stageOdds } from './outcome';
 import { Rng } from './rng';
 import { phaseDuration, type Phase, type Robot } from './robot';
-import { createStation, refill, type Station } from './station';
+import { createStation, kindAt, refill, type Station } from './station';
 
 const RECENT = 20;
 
-/** Measured results for one five-minute cycle. */
-export interface CycleStats {
-  cycle: number;
+export interface Tally {
   attempts: number;
   successes: number;
-  byType: { attempts: number; successes: number }[];
+}
+
+/** Measured results for one five-minute cycle. */
+export interface CycleStats extends Tally {
+  cycle: number;
+  byTask: Tally[];
+  byKind: Tally[];
+  /** Every robot type on every task: [kind][task]. */
+  pairs: Tally[][];
+  /** Long jobs that ended this cycle, by task. Successes were completed from first step to last. */
+  jobs: Tally[];
 }
 
 export type LoopStage = 'collecting' | 'uploading' | 'training' | 'updating';
@@ -23,13 +32,22 @@ export interface FleetOptions {
   seed: number;
   /** Set false to run the control experiment: same loop, but the policy never changes. */
   learning?: boolean;
+  /** 'universal' trains one policy on everyone's data. 'separate' gives each robot type its own policy and data. */
+  sharing?: 'universal' | 'separate';
+  /** Attempts for which this returns true are never used for training, to test what the policy can do unpractised. */
+  holdOut?: (kind: RobotKind, task: TaskId) => boolean;
 }
+
+const tallies = (n: number): Tally[] => Array.from({ length: n }, () => ({ attempts: 0, successes: 0 }));
 
 const emptyCycle = (cycle: number): CycleStats => ({
   cycle,
   attempts: 0,
   successes: 0,
-  byType: Array.from({ length: N_DISH }, () => ({ attempts: 0, successes: 0 })),
+  byTask: tallies(N_TASKS),
+  byKind: tallies(N_ROBOTS),
+  pairs: Array.from({ length: N_ROBOTS }, () => tallies(N_TASKS)),
+  jobs: tallies(N_TASKS),
 });
 
 export class Fleet {
@@ -38,6 +56,8 @@ export class Fleet {
   readonly buffer = new ExperienceBuffer();
   /** Newest trained policy. Robots pick it up as the update wave reaches them. */
   policy = Policy.initial();
+  /** One per robot type when sharing is 'separate'; otherwise all the same policy. */
+  private policies: Policy[];
   /** Finished cycles, oldest first. */
   history: CycleStats[] = [];
   current = emptyCycle(1);
@@ -46,28 +66,34 @@ export class Fleet {
 
   private ticks = 0;
   private rng: Rng;
-  private trainer: Trainer;
+  private trainers: Trainer[];
   private learning: boolean;
   private uploaded: Experience[] | null = null;
   /** When the latest update wave set off, or -Infinity before the first. */
   private waveStart = -Infinity;
 
-  constructor({ seed, learning = true }: FleetOptions) {
+  private holdOut: NonNullable<FleetOptions['holdOut']>;
+
+  constructor({ seed, learning = true, sharing = 'universal', holdOut = () => false }: FleetOptions) {
     this.rng = new Rng(seed);
-    this.trainer = new Trainer(new Rng(seed ^ 0x9e3779b9));
+    this.trainers = Array.from({ length: sharing === 'universal' ? 1 : N_ROBOTS }, (_, k) => new Trainer(new Rng((seed ^ 0x9e3779b9) + k)));
+    this.policies = this.trainers.map(() => this.policy);
+    this.holdOut = holdOut;
     this.learning = learning;
     for (let i = 0; i < FLEET.size; i++) {
       this.stations.push(createStation(i, this.rng));
       this.robots.push({
         id: i,
-        policyId: 0,
-        black: this.rng.next() < FLEET.blackShare,
+        kind: kindAt(this.stations[i].row, this.stations[i].col),
         policy: this.policy,
         phase: 'reach',
         elapsed: -this.rng.range(0, TIMING.stagger),
         duration: TIMING.reach,
         serial: 0,
-        dishIndex: 0,
+        index: 0,
+        tries: 0,
+        jobs: 0,
+        jobsDone: 0,
         attempt: null,
         recent: [],
         attempts: 0,
@@ -116,15 +142,25 @@ export class Fleet {
       this.history.push(this.current);
       this.current = emptyCycle(this.current.cycle + 1);
     } else if (t === Math.round((LOOP.upload + LOOP.train) / STEP) && this.uploaded) {
-      if (this.learning) this.policy = this.trainer.train(this.policy, this.uploaded);
+      if (this.learning) this.train(this.uploaded.filter((e) => !this.holdOut(e.kind, e.task)));
       this.uploaded = null;
       this.waveStart = this.time;
     }
   }
 
+  private train(pool: Experience[]): void {
+    this.policies = this.trainers.map((t, k) => t.train(this.policies[k], this.trainers.length === 1 ? pool : pool.filter((e) => e.kind === k)));
+    this.policy = this.policies[0];
+  }
+
+  /** The newest policy for a robot type. */
+  private newest(kind: RobotKind): Policy {
+    return this.policies[this.policies.length === 1 ? 0 : kind];
+  }
+
   private advance(r: Robot): void {
     const station = this.stations[r.id];
-    const dish = station.dishes[r.dishIndex];
+    const thing = station.things[r.index];
     r.elapsed -= r.duration;
 
     switch (r.phase) {
@@ -133,34 +169,46 @@ export class Fleet {
         return this.enter(r, 'grasp');
       case 'grasp':
         if (r.attempt!.outcome === 'dropped') {
-          dish.state = 'floor';
+          thing.state = 'floor';
           this.finishAttempt(r);
           return this.enter(r, 'drop');
         }
-        dish.state = 'held';
+        thing.state = 'held';
         return this.enter(r, 'carry');
       case 'carry':
-        return this.enter(r, 'rinse', rinseSeconds(r.attempt!.action));
-      case 'rinse':
+        return this.enter(r, 'work', workSeconds(r.attempt!.action));
+      case 'work':
         return this.enter(r, 'turn');
       case 'turn':
         return this.enter(r, 'place');
       case 'place': {
         const o = r.attempt!.outcome;
-        dish.state = o === 'dirty' ? 'dirty' : o === 'askew' ? 'askew' : 'racked';
+        thing.state = o === 'success' || o === 'dropped' ? 'done' : o;
         this.finishAttempt(r);
         return this.enter(r, 'return');
       }
       case 'drop':
         return this.enter(r, 'return');
       case 'return':
-        r.dishIndex++;
-        return this.enter(r, r.dishIndex < station.dishes.length ? 'reach' : 'close');
+        if (TASKS[station.task].chain && r.recent.at(-1)!.outcome !== 'success') {
+          if (++r.tries >= CHAIN_TRIES) {
+            this.finishJob(r, station.task, false);
+            return this.enter(r, 'close');
+          }
+          thing.state = 'waiting'; // a fresh one, for the second try
+          return this.enter(r, 'reach');
+        }
+        r.tries = 0;
+        r.index++;
+        if (r.index < station.things.length) return this.enter(r, 'reach');
+        if (TASKS[station.task].chain) this.finishJob(r, station.task, true);
+        return this.enter(r, 'close');
       case 'close':
         return this.enter(r, 'reset');
       case 'reset':
         refill(station, this.rng);
-        r.dishIndex = 0;
+        r.index = 0;
+        r.tries = 0;
         return this.enter(r, 'open');
       case 'open':
         return this.enter(r, 'reach');
@@ -169,19 +217,22 @@ export class Fleet {
 
   private enter(r: Robot, phase: Phase, duration?: number): void {
     r.phase = phase;
-    r.duration = duration ?? phaseDuration(phase as Exclude<Phase, 'rinse'>);
+    r.duration = duration ?? phaseDuration(phase as Exclude<Phase, 'work'>);
     r.serial++;
   }
 
   /** Chooses the action and decides how the attempt will play out. */
   private beginAttempt(r: Robot, station: Station): void {
-    if (r.policy !== this.policy && this.waveHasReached(station)) r.policy = this.policy;
-    const type: DishType = station.dishes[r.dishIndex].type;
-    const features = featurize(type, station.quirks);
+    if (r.policy !== this.newest(r.kind) && this.waveHasReached(station)) r.policy = this.newest(r.kind);
+    const { item } = station.things[r.index];
+    const situation = { kind: r.kind, item, quirks: station.quirks };
+    const features = featurize(r.kind, item, station.quirks);
     const action = r.policy.sample(features, this.rng);
-    const outcome = sampleOutcome(stageOdds(type, station.quirks, action), this.rng);
+    const outcome = sampleOutcome(stageOdds(situation, action), this.rng);
     r.attempt = {
-      type,
+      kind: r.kind,
+      task: station.task,
+      item,
       features,
       action,
       logProb: r.policy.logProb(features, action),
@@ -195,6 +246,15 @@ export class Fleet {
     return (this.time - this.waveStart) / LOOP.wave >= s.row / FLEET.rows;
   }
 
+  private finishJob(r: Robot, task: TaskId, done: boolean): void {
+    const t = this.current.jobs[task];
+    t.attempts++;
+    r.jobs++;
+    if (!done) return;
+    t.successes++;
+    r.jobsDone++;
+  }
+
   /** Logs the finished attempt to the shared pool and the statistics. */
   private finishAttempt(r: Robot): void {
     const e = r.attempt!;
@@ -203,12 +263,12 @@ export class Fleet {
     const ok = e.outcome === 'success' ? 1 : 0;
     r.attempts++;
     r.successes += ok;
-    r.recent.push({ type: e.type, outcome: e.outcome });
+    r.recent.push({ item: e.item, outcome: e.outcome });
     if (r.recent.length > RECENT) r.recent.shift();
     this.totalAttempts++;
-    this.current.attempts++;
-    this.current.successes += ok;
-    this.current.byType[e.type].attempts++;
-    this.current.byType[e.type].successes += ok;
+    for (const t of [this.current, this.current.byTask[e.task], this.current.byKind[e.kind], this.current.pairs[e.kind][e.task]]) {
+      t.attempts++;
+      t.successes += ok;
+    }
   }
 }
