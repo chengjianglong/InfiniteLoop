@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #5c6166;
+  --hairline: #dfe2e4;
+  --wash: #eef0f1;
+  --accent: #2370cd;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  font: 13px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--text-primary);
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: #d9dcde; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+.panel { background: var(--surface); border-radius: 6px; pointer-events: auto; box-shadow: 0 1px 2px rgb(20 24 28 / .12), 0 8px 24px rgb(20 24 28 / .12); }
+h1 { display: flex; align-items: center; gap: 7px; }
+h1 img { display: block; height: 19px; }
+h1 img:first-child { height: 17px; }
+h2 { font-size: 13px; font-weight: 600; }
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 6px 9px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--wash); }
+button[aria-pressed="true"] { background: var(--text-primary); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.link { color: var(--text-secondary); padding: 2px 5px; margin: -2px -5px; }
+
+.top { position: absolute; top: 16px; left: 16px; display: flex; align-items: stretch; padding: 11px 0; }
+.top > * { padding: 0 18px; }
+.top > * + * { border-left: 1px solid var(--hairline); }
+.brand { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; }
+.stat b { display: block; font-size: 21px; line-height: 1.15; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat span { color: var(--text-secondary); white-space: nowrap; }
+.loop { position: relative; min-width: 178px; }
+.progress { position: absolute; left: 0; right: 0; bottom: -11px; height: 3px; overflow: hidden; border-bottom-right-radius: 6px; }
+.progress i { display: block; height: 100%; background: var(--accent); }
+
+.chart { position: absolute; right: 16px; top: 16px; width: 368px; padding: 12px; }
+.panel > header:not(.top) { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.plot { position: relative; }
+.plot svg { display: block; width: 100%; overflow: visible; border-radius: 3px; }
+.plot text { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--hairline); stroke-width: 1; }
+.cross { stroke: var(--text-secondary); stroke-width: 1; }
+.line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.line.main { stroke-width: 2.5; }
+.empty { position: absolute; inset: 44px 12px 66px 36px; background: var(--surface); display: grid; place-items: center; text-align: center; color: var(--text-secondary); pointer-events: none; }
+.tip { position: absolute; top: 4px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 4px; padding: 7px 9px; pointer-events: none; white-space: nowrap; box-shadow: 0 4px 12px rgb(20 24 28 / .14); font-variant-numeric: tabular-nums; }
+.tip div { display: flex; align-items: center; gap: 6px; }
+.tip .when, .tip span { color: var(--text-secondary); }
+.tip b { min-width: 30px; font-weight: 600; }
+.tip i, .legend i { width: 12px; height: 2.5px; border-radius: 2px; flex: none; }
+.legend { list-style: none; padding: 0; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 3px 14px; color: var(--text-secondary); }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 27px; }
+.table { height: 168px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 6px; }
+th { position: sticky; top: 0; background: var(--surface); color: var(--text-secondary); font-weight: 500; text-transform: capitalize; box-shadow: 0 1px var(--hairline); }
+
+.inspector { position: absolute; left: 16px; top: 92px; width: 292px; padding: 12px; }
+dl div { display: flex; padding: 4px 0; }
+dt { width: 74px; color: var(--text-secondary); flex: none; }
+dd { font-variant-numeric: tabular-nums; }
+.recent { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin-top: 8px; min-height: 51px; align-content: start; }
+.recent span { height: 24px; display: grid; place-items: center; border-radius: 3px; background: var(--wash); font-weight: 600; }
+.recent .success { background: #2370cd; color: #fff; }
+.key { color: var(--text-secondary); font-size: 12px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 0 14px; }
+
+.dock { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 0; padding: 6px 8px; }
+.group { display: flex; align-items: center; gap: 1px; padding-right: 10px; margin-right: 10px; border-right: 1px solid var(--hairline); }
+.group > span { color: var(--text-secondary); padding: 0 7px 0 4px; white-space: nowrap; }
+.scale { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 4px; padding: 5px 10px; box-shadow: 0 1px 3px rgb(20 24 28 / .2); }
+.scale i { width: 12px; height: 12px; border-radius: 3px; }
+.scale .ramp { width: 130px; height: 8px; }
+
+.about { border: 0; margin: auto; padding: 22px 24px; max-width: 520px; max-height: 86vh; overflow: auto; font-size: 14px; line-height: 1.5; color: inherit; }
+.about::backdrop { background: rgb(20 24 28 / .4); }
+.about h2 { font-size: 17px; margin-bottom: 8px; }
+.about h3 { font-size: 14px; margin: 14px 0 2px; }
+.about button { margin-top: 18px; background: var(--text-primary); color: #fff; padding: 7px 14px; }
+
+@media (max-width: 1040px) {
+  .chart { top: auto; bottom: 76px; }
+}
+@media (max-width: 720px) {
+  .top { left: 8px; right: 8px; top: 8px; overflow-x: auto; }
+  .top > * { padding: 0 12px; }
+  .chart { display: none; }
+  .inspector { left: 8px; right: 8px; top: 84px; width: auto; }
+  .dock { left: 8px; right: 8px; bottom: 8px; }
+  .group { margin-right: 4px; padding-right: 4px; border: 0; }
+}
